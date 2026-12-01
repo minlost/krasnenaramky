@@ -1755,12 +1755,57 @@ document.addEventListener("DOMContentLoaded", function () {
             };
         }
 
+        // odkaz, který návrh znovu poskládá v náhledu, např. …/navrh-simple-naramku/#navrh=Dámská.Černá.Ab.k6219/Pánská.Červená.Bw
+        // (velikost, barva provázku, písmenko s b = černé nebo w = bílé, korálek jako k a jeho priceId; náramky páru oddělené lomítkem)
+        function shareUrl() {
+            return location.origin + KONF.url + '#navrh=' + used().map(function (br) {
+                return [br.size, br.color].map(encodeURIComponent).concat(br.charms.map(function (c) {
+                    return c.bead ? 'k' + c.priceId : c.char + (c.tone === 'black' ? 'b' : 'w');
+                })).join('.');
+            }).join('/');
+        }
+
         // složení pro poznámku k objednávce
         function describe() {
             return used().map(function (br, i) {
                 return (state.pair ? (i ? 'spodní' : 'horní') + ' náramek, ' : '') + 'velikost ' + br.size.toLowerCase() + ', provázek ' + br.color.toLowerCase() + ': ' +
                     br.charms.map(charmText).join(', ');
-            }).join('; ');
+            }).join('; ') + '\nNáhled: ' + shareUrl();
+        }
+
+        // návrh z odkazu v poznámce k objednávce
+        function loadShared() {
+            var m = location.hash.match(/^#navrh=(.+)$/);
+            if (!m) {
+                return;
+            }
+            var found = {};
+            (state.beads || []).forEach(function (b) { found[b.priceId] = b; });
+            var bracelets = m[1].split('/').slice(0, 2).map(function (s) {
+                // useknutý odkaz (např. zkrácená poznámka) může končit uprostřed %XX
+                var t = s.split('.').map(function (x) {
+                    try { return decodeURIComponent(x); } catch (e) { return ''; }
+                });
+                return {
+                    size: t[0],
+                    color: t[1],
+                    charms: t.slice(2).map(function (x) {
+                        var letter = x.match(/^([A-Z0-9])([bw])$/);
+                        return letter ? { char: letter[1], tone: letter[2] === 'b' ? 'black' : 'white' } : found[(x.match(/^k(\d+)$/) || [])[1]];
+                    })
+                };
+            });
+            var complete = bracelets.every(function (br) {
+                return KONF.sizes.indexOf(br.size) >= 0 && KONF.colors.some(function (c) { return c.name === br.color; }) && br.charms.every(Boolean);
+            });
+            if (!complete) {
+                setMsg('Návrh z odkazu se nepodařilo poskládat, něco z něj už v nabídce není.');
+                return;
+            }
+            state.pair = bracelets.length > 1;
+            state.active = 0;
+            state.bracelets = bracelets.concat([{ size: '', color: KONF.defaultColor, charms: [] }]).slice(0, 2);
+            change();
         }
 
         function renderPreview(animateLast) {
@@ -1964,6 +2009,8 @@ document.addEventListener("DOMContentLoaded", function () {
             if (TABS[state.tab].beads) {
                 renderPicker();
             }
+            window.addEventListener('hashchange', loadShared);
+            loadShared();
         });
     }
 
